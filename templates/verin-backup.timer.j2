@@ -1,0 +1,11 @@
+# {{ ansible_managed | default('Managed by Ansible (imagewize.verin)') }}
+[Unit]
+Description=Nightly Verin backup
+
+[Timer]
+OnCalendar={{ verin_backup_on_calendar }}
+RandomizedDelaySec={{ verin_backup_randomized_delay }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

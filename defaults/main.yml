@@ -1,0 +1,70 @@
+---
+# verin role defaults — override in group_vars/<env>/verin.yml
+# Secrets (verin_password, keys inside verin_env) belong in ansible-vault,
+# never in plain group_vars.
+
+# --- repository -------------------------------------------------------------
+# Any restic repository string. Examples:
+#   Hetzner Storage Box (SFTP, off-site):  sftp:verin-sftp:verin/{{ inventory_hostname }}
+#     (set verin_sftp_host/user below; the role writes the `verin-sftp` SSH alias)
+#   Hetzner Object Storage / any S3:       s3:https://fsn1.your-objectstorage.com/<bucket>/{{ inventory_hostname }}
+#     (put AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY in verin_env, vaulted)
+#   Mounted Hetzner Volume (same location, NOT off-site): /mnt/HC_Volume_<id>/verin
+verin_repository: ""
+verin_password: ""          # vault var; restic repository password. Lose it and the backups are unreadable.
+verin_env: {}               # extra env for restic, e.g. { AWS_ACCESS_KEY_ID: "...", AWS_SECRET_ACCESS_KEY: "..." }
+verin_init_repository: true # run `restic init` when the repository does not exist yet
+
+# --- SFTP (Hetzner Storage Box) ---------------------------------------------
+# When verin_sftp_host is set the role creates an ed25519 key for root,
+# prints the public key, and writes a `verin-sftp` Host alias in
+# /root/.ssh/config. Add the key to the Storage Box before the first run.
+verin_sftp_host: ""          # e.g. u123456.your-storagebox.de
+verin_sftp_user: ""          # e.g. u123456 (or a sub-account u123456-sub1)
+verin_sftp_port: 23          # Storage Box SSH/SFTP port
+verin_sftp_key_file: /root/.ssh/verin_ed25519
+
+# --- restic binary ----------------------------------------------------------
+# Installed from the official GitHub release, checksum-verified. >= 0.17 is
+# required (exit code 10 = repository does not exist).
+verin_restic_version: "0.20.0"
+verin_restic_bin: /usr/local/bin/restic
+
+# --- what to back up ----------------------------------------------------------
+# Empty = every key of Trellis' wordpress_sites.
+verin_sites: []
+verin_backup_databases: true
+verin_backup_uploads: true   # {{ www_root }}/<site>/shared/uploads
+verin_extra_paths: []        # more absolute paths to include
+verin_exclude: []            # restic --exclude patterns
+verin_wp_cli: /usr/bin/wp
+verin_dump_dir: /var/backups/verin   # database dumps (owned by web_user, 0700); kept between runs
+
+# --- schedule (systemd timers) ----------------------------------------------
+verin_backup_on_calendar: "*-*-* 02:30:00"
+verin_backup_randomized_delay: 30min
+verin_check_enabled: true
+verin_check_on_calendar: "Sun *-*-* 05:00:00"
+verin_check_read_data_subset: "5%"  # also reads this share of pack data each week; "" = metadata only
+
+# --- retention (restic forget --prune) --------------------------------------
+verin_keep_daily: 7
+verin_keep_weekly: 4
+verin_keep_monthly: 6
+verin_keep_yearly: 0
+
+# --- alerting -----------------------------------------------------------------
+# Heartbeat: pinged on start (<url>/start), success (<url>) and failure
+# (<url>/fail). Healthchecks.io-style URLs work as is. For services that use a
+# different failure URL (Uptime Kuma push ?status=down), set verin_heartbeat_fail_url.
+verin_heartbeat_url: ""
+verin_heartbeat_start_url: "{{ (verin_heartbeat_url ~ '/start') if verin_heartbeat_url else '' }}"
+verin_heartbeat_fail_url: "{{ (verin_heartbeat_url ~ '/fail') if verin_heartbeat_url else '' }}"
+# Email on a failed backup or check, through the box's sendmail (Trellis msmtp).
+verin_alert_email_to: "{{ mail_admin | default('') }}"
+verin_alert_email_from: "verin@{{ mail_hostname | default(ansible_fqdn) }}"
+verin_sendmail_path: /usr/sbin/sendmail
+
+# --- paths --------------------------------------------------------------------
+verin_config_dir: /etc/verin
+verin_cache_dir: /var/cache/verin

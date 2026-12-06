@@ -1,0 +1,85 @@
+#!/bin/bash
+# {{ ansible_managed | default('Managed by Ansible (imagewize.verin)') }}
+# Nightly backup: dump each site's database, back up the dumps and uploads
+# with restic, then prune by retention. Exits 1 if anything failed, so the
+# heartbeat gets /fail and verin-notify@ emails.
+set -uo pipefail
+
+VERIN=/usr/local/sbin/verin
+DUMP_DIR={{ verin_dump_dir | quote }}
+WWW_ROOT={{ www_root | default('/srv/www') | quote }}
+WEB_USER={{ web_user | default('web') | quote }}
+WP={{ verin_wp_cli | quote }}
+SITES=({% for site in verin_site_list %}{{ site | quote }} {% endfor %})
+errors=0
+
+heartbeat() {
+  local url="$1"
+  [ -z "$url" ] && return 0
+  curl -fsS -m 10 --retry 3 -o /dev/null "$url" || echo "verin: heartbeat ping failed: $url" >&2
+}
+
+fail() {
+  echo "verin: ERROR: $*" >&2
+  errors=$((errors + 1))
+}
+
+heartbeat {{ verin_heartbeat_start_url | quote }}
+
+paths=()
+
+{% if verin_backup_databases %}
+for site in "${SITES[@]}"; do
+  current="$WWW_ROOT/$site/current"
+  if [ ! -d "$current" ]; then
+    fail "$site: $current does not exist (not deployed?), database skipped"
+    continue
+  fi
+  tmp="$DUMP_DIR/$site.sql.tmp"
+  if (cd "$current" && runuser -u "$WEB_USER" -- "$WP" db export "$tmp" --single-transaction --quick --quiet); then
+    mv -f "$tmp" "$DUMP_DIR/$site.sql"
+    echo "verin: $site: database dumped ($(du -h "$DUMP_DIR/$site.sql" | cut -f1))"
+  else
+    rm -f "$tmp"
+    fail "$site: wp db export failed"
+  fi
+done
+paths+=("$DUMP_DIR")
+{% endif %}
+
+{% if verin_backup_uploads %}
+for site in "${SITES[@]}"; do
+  uploads="$WWW_ROOT/$site/shared/uploads"
+  if [ -d "$uploads" ]; then
+    paths+=("$uploads")
+  else
+    echo "verin: $site: no $uploads, skipped" >&2
+  fi
+done
+{% endif %}
+
+{% for path in verin_extra_paths %}
+paths+=({{ path | quote }})
+{% endfor %}
+
+{% raw %}if [ "${#paths[@]}" -eq 0 ]; then{% endraw %}
+  fail "nothing to back up"
+elif "$VERIN" backup --tag verin {% for pattern in verin_exclude %}--exclude {{ pattern | quote }} {% endfor %}"${paths[@]}"; then
+  "$VERIN" forget --prune --tag verin --group-by host,tags \
+    --keep-daily {{ verin_keep_daily | int }} \
+    --keep-weekly {{ verin_keep_weekly | int }} \
+    --keep-monthly {{ verin_keep_monthly | int }}{% if verin_keep_yearly | int > 0 %} \
+    --keep-yearly {{ verin_keep_yearly | int }}{% endif %} \
+    || fail "restic forget --prune failed"
+else
+  fail "restic backup failed"
+fi
+
+if [ "$errors" -gt 0 ]; then
+  echo "verin: finished with $errors error(s)" >&2
+  heartbeat {{ verin_heartbeat_fail_url | quote }}
+  exit 1
+fi
+
+echo "verin: backup complete"
+heartbeat {{ verin_heartbeat_url | quote }}

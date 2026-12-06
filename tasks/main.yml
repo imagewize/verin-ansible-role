@@ -1,0 +1,206 @@
+---
+- name: verin | require a repository and a password
+  ansible.builtin.assert:
+    that:
+      - verin_repository | length > 0
+      - verin_password | length > 0
+    fail_msg: >-
+      Set verin_repository and verin_password (vault). See the README for
+      Storage Box, Object Storage and Volume examples.
+    quiet: true
+
+- name: verin | require sftp user with sftp host
+  ansible.builtin.assert:
+    that: verin_sftp_user | length > 0
+    fail_msg: verin_sftp_host is set, so verin_sftp_user is required too.
+    quiet: true
+  when: verin_sftp_host | length > 0
+
+- name: verin | resolve the sites to back up
+  ansible.builtin.set_fact:
+    verin_site_list: "{{ verin_sites if verin_sites | length > 0 else (wordpress_sites | default({})).keys() | list }}"
+
+- name: verin | install bzip2 (restic release archive)
+  ansible.builtin.apt:
+    name: bzip2
+    state: present
+    cache_valid_time: "{{ apt_cache_valid_time | default(3600) }}"
+
+# ---------------------------------------------------------------- restic binary
+- name: verin | check installed restic version
+  ansible.builtin.command: "{{ verin_restic_bin }} version"
+  register: verin_restic_installed
+  changed_when: false
+  failed_when: false
+
+- name: verin | install restic {{ verin_restic_version }}
+  when: >-
+    verin_restic_installed.rc != 0 or
+    ('restic ' ~ verin_restic_version ~ ' ') not in verin_restic_installed.stdout
+  block:
+    - name: verin | download restic release (checksum-verified)
+      ansible.builtin.get_url:
+        url: "https://github.com/restic/restic/releases/download/v{{ verin_restic_version }}/restic_{{ verin_restic_version }}_linux_{{ verin_arch }}.bz2"
+        dest: "/tmp/restic_{{ verin_restic_version }}_linux_{{ verin_arch }}.bz2"
+        checksum: "sha256:https://github.com/restic/restic/releases/download/v{{ verin_restic_version }}/SHA256SUMS"
+        mode: "0600"
+      vars:
+        verin_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+
+    - name: verin | unpack restic into place
+      ansible.builtin.shell: >-
+        set -o pipefail &&
+        bunzip2 -c /tmp/restic_{{ verin_restic_version }}_linux_{{ verin_arch }}.bz2 > {{ verin_restic_bin }}.new &&
+        chmod 0755 {{ verin_restic_bin }}.new &&
+        mv {{ verin_restic_bin }}.new {{ verin_restic_bin }}
+      args:
+        executable: /bin/bash
+      vars:
+        verin_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+      changed_when: true
+
+# ------------------------------------------------------------- dirs and secrets
+- name: verin | create config, cache and dump dirs
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ verin_config_dir }}", owner: root, group: root, mode: "0700" }
+    - { path: "{{ verin_cache_dir }}", owner: root, group: root, mode: "0700" }
+    - { path: "{{ verin_dump_dir }}", owner: "{{ web_user | default('web') }}", group: "{{ web_group | default('www-data') }}", mode: "0700" }
+
+- name: verin | write repository password (0600)
+  ansible.builtin.copy:
+    content: "{{ verin_password }}"
+    dest: "{{ verin_config_dir }}/password"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: verin | write restic environment (0600)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ verin_config_dir }}/env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# ---------------------------------------------------------------------- SFTP
+- name: verin | sftp key and host alias
+  when: verin_sftp_host | length > 0
+  block:
+    - name: verin | ensure /root/.ssh
+      ansible.builtin.file:
+        path: /root/.ssh
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: verin | generate ed25519 key for the repository
+      ansible.builtin.command: >-
+        ssh-keygen -q -t ed25519 -N "" -C "verin@{{ inventory_hostname }}"
+        -f {{ verin_sftp_key_file }}
+      args:
+        creates: "{{ verin_sftp_key_file }}"
+
+    - name: verin | read the public key
+      ansible.builtin.slurp:
+        src: "{{ verin_sftp_key_file }}.pub"
+      register: verin_sftp_pubkey
+
+    - name: verin | write the verin-sftp Host alias
+      ansible.builtin.blockinfile:
+        path: /root/.ssh/config
+        create: true
+        owner: root
+        group: root
+        mode: "0600"
+        marker: "# {mark} verin (managed by Ansible)"
+        block: |
+          Host verin-sftp
+            HostName {{ verin_sftp_host }}
+            User {{ verin_sftp_user }}
+            Port {{ verin_sftp_port }}
+            IdentityFile {{ verin_sftp_key_file }}
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+            ServerAliveInterval 60
+            ServerAliveCountMax 240
+
+    - name: verin | public key to add to the Storage Box
+      ansible.builtin.debug:
+        msg: >-
+          Add this key to {{ verin_sftp_host }} (Hetzner console, or
+          `ssh-copy-id -p {{ verin_sftp_port }} -s {{ verin_sftp_user }}@{{ verin_sftp_host }}`
+          with the key below): {{ verin_sftp_pubkey.content | b64decode | trim }}
+
+# ------------------------------------------------------------------- scripts
+- name: verin | install scripts
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/usr/local/sbin/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - { src: verin.sh.j2, dest: verin }
+    - { src: verin-backup.sh.j2, dest: verin-backup }
+    - { src: verin-check.sh.j2, dest: verin-check }
+    - { src: verin-notify.sh.j2, dest: verin-notify }
+
+# ------------------------------------------------------------- repository init
+- name: verin | check the repository
+  ansible.builtin.command: /usr/local/sbin/verin cat config
+  register: verin_repo_check
+  changed_when: false
+  failed_when: false
+
+- name: verin | initialise the repository
+  ansible.builtin.command: /usr/local/sbin/verin init
+  register: verin_repo_init
+  changed_when: verin_repo_init.rc == 0
+  when: verin_repo_check.rc == 10 and verin_init_repository | bool
+
+- name: verin | stop when the repository is unreachable
+  ansible.builtin.fail:
+    msg: >-
+      restic could not open {{ verin_repository }} (exit {{ verin_repo_check.rc }}):
+      {{ verin_repo_check.stderr | default('') | trim }}.
+      Exit 10 means it does not exist (set verin_init_repository: true);
+      anything else is access, network or a wrong password. For a Storage Box,
+      add the public key printed above first.
+  when: verin_repo_check.rc not in [0, 10] or (verin_repo_check.rc == 10 and not verin_init_repository | bool)
+
+# ------------------------------------------------------------------- systemd
+- name: verin | install systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - verin-backup.service
+    - verin-backup.timer
+    - verin-check.service
+    - verin-check.timer
+    - verin-notify@.service
+
+- name: verin | enable backup timer
+  ansible.builtin.systemd:
+    name: verin-backup.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: verin | enable or disable check timer
+  ansible.builtin.systemd:
+    name: verin-check.timer
+    enabled: "{{ verin_check_enabled | bool }}"
+    state: "{{ 'started' if verin_check_enabled | bool else 'stopped' }}"

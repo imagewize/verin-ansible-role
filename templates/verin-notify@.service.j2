@@ -1,0 +1,7 @@
+# {{ ansible_managed | default('Managed by Ansible (imagewize.verin)') }}
+[Unit]
+Description=Verin failure email for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/verin-notify %i

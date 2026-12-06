@@ -1,0 +1,13 @@
+# {{ ansible_managed | default('Managed by Ansible (imagewize.verin)') }}
+[Unit]
+Description=Verin restic backup (databases + uploads)
+Wants=network-online.target
+After=network-online.target mariadb.service mysql.service
+OnFailure=verin-notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/verin-backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=6h

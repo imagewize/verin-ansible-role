@@ -1,0 +1,26 @@
+---
+galaxy_info:
+  role_name: verin
+  namespace: imagewize
+  author: Imagewize
+  description: >-
+    verin — automated restic backups for Roots Trellis servers. Dumps every
+    WordPress site's database and backs it up with the uploads to an off-site
+    restic repository (Hetzner Storage Box, S3 / Hetzner Object Storage, or a
+    mounted volume) on a systemd timer, prunes by retention, checks the
+    repository weekly, and pings a heartbeat URL and emails on failure.
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Ubuntu
+      versions: [jammy, noble]
+    - name: Debian
+      versions: [bookworm, trixie]
+  galaxy_tags:
+    - trellis
+    - wordpress
+    - backup
+    - restic
+    - roots
+    - hetzner
+dependencies: []

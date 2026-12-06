@@ -1,0 +1,5 @@
+#!/bin/bash
+# {{ ansible_managed | default('Managed by Ansible (imagewize.verin)') }}
+# Weekly repository check. A failure triggers verin-notify@ by email.
+set -euo pipefail
+exec /usr/local/sbin/verin check{% if verin_check_read_data_subset %} --read-data-subset={{ verin_check_read_data_subset | quote }}{% endif %}

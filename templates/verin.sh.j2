@@ -1,0 +1,10 @@
+#!/bin/bash
+# {{ ansible_managed | default('Managed by Ansible (imagewize.verin)') }}
+# restic with this server's repository settings: `sudo verin snapshots`,
+# `sudo verin restore latest --target /tmp/verin-restore`, ...
+set -euo pipefail
+set -a
+# shellcheck disable=SC1091
+. {{ verin_config_dir }}/env
+set +a
+exec {{ verin_restic_bin }} "$@"

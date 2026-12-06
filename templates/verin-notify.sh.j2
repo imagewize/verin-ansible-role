@@ -1,0 +1,18 @@
+#!/bin/bash
+# {{ ansible_managed | default('Managed by Ansible (imagewize.verin)') }}
+# Called by verin-notify@<unit>.service when a verin unit fails.
+set -euo pipefail
+unit="${1:-verin}"
+to={{ verin_alert_email_to | quote }}
+[ -z "$to" ] && exit 0
+{
+  echo "To: $to"
+  echo "From: "{{ verin_alert_email_from | quote }}
+  echo "Subject: [verin] $unit failed on $(hostname -f)"
+  echo
+  echo "$unit failed on $(hostname -f) at $(date -Is)."
+  echo
+  echo "Last log lines:"
+  echo
+  journalctl -u "$unit" -n 60 --no-pager || true
+} | {{ verin_sendmail_path }} -t
