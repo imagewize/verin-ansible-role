@@ -9,8 +9,11 @@ First release. Tested on a Trellis dev VM (Lima, Ubuntu 24.04, arm64, three
 Bedrock sites, local repository): provision, backup (2.2 GiB of dumps and
 uploads, 1.5 GiB stored), prune, a 100% `restic check`, failure email to
 mailpit, and restores (a byte-identical database dump, an uploads file, and a
-dump imported into a scratch database). Not yet run against a Storage Box or
-S3 repository.
+dump imported into a scratch database). Then on a production Trellis server
+(Hetzner arm64, three sites) against Hetzner Object Storage over S3: first run
+2.13 GiB read, 1.51 GiB stored in 28 s, a restored database dump identical to
+the original (SHA-256), and a clean `restic check`. Not yet run against a
+Storage Box (SFTP) repository.
 
 ### Added
 
