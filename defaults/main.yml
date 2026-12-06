@@ -47,6 +47,10 @@ verin_check_enabled: true
 verin_check_on_calendar: "Sun *-*-* 05:00:00"
 verin_check_read_data_subset: "5%"  # also reads this share of pack data each week; "" = metadata only
 
+# How long backup, prune and check wait for another verin job's lock
+# (e.g. a long backup still running when the weekly check starts).
+verin_retry_lock: 2h
+
 # --- retention (restic forget --prune) --------------------------------------
 verin_keep_daily: 7
 verin_keep_weekly: 4

@@ -5,8 +5,12 @@ Role versions are git tags (`vX.Y.Z`); the restic version lives in
 
 ## v0.1.0 — 2026-12-06
 
-First release. Not yet run on a server: render-checked, shellchecked and
-syntax-checked only.
+First release. Tested on a Trellis dev VM (Lima, Ubuntu 24.04, arm64, three
+Bedrock sites, local repository): provision, backup (2.2 GiB of dumps and
+uploads, 1.5 GiB stored), prune, a 100% `restic check`, failure email to
+mailpit, and restores (a byte-identical database dump, an uploads file, and a
+dump imported into a scratch database). Not yet run against a Storage Box or
+S3 repository.
 
 ### Added
 
@@ -23,3 +27,7 @@ syntax-checked only.
 - Heartbeat pings (start, success, fail) and failure email through the box's
   sendmail to `mail_admin` via `verin-notify@.service`.
 - `verin` wrapper: restic with this server's repository settings.
+- Uploads come from `shared/uploads`, falling back to the resolved
+  `current/web/app/uploads` on development VMs, which have no `shared/uploads`.
+- Backup and check run `restic unlock` first (stale locks only, such as one left
+  by a killed run) and wait up to `verin_retry_lock` (2h) for each other's lock.

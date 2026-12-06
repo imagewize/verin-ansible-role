@@ -26,6 +26,9 @@ fail() {
 
 heartbeat {{ verin_heartbeat_start_url | quote }}
 
+# Clear locks left by a crashed run (only stale ones: dead PID on this host, or old).
+"$VERIN" unlock || echo "verin: restic unlock failed, continuing" >&2
+
 paths=()
 
 {% if verin_backup_databases %}
@@ -49,11 +52,17 @@ paths+=("$DUMP_DIR")
 
 {% if verin_backup_uploads %}
 for site in "${SITES[@]}"; do
+  # Deployed servers keep uploads in shared/uploads (current/web/app/uploads
+  # is a symlink to it). Development VMs have no shared/uploads: the synced
+  # site folder holds them, so fall back to the resolved current path.
   uploads="$WWW_ROOT/$site/shared/uploads"
-  if [ -d "$uploads" ]; then
+  if [ ! -d "$uploads" ]; then
+    uploads="$(readlink -f "$WWW_ROOT/$site/current/web/app/uploads" || true)"
+  fi
+  if [ -n "$uploads" ] && [ -d "$uploads" ]; then
     paths+=("$uploads")
   else
-    echo "verin: $site: no $uploads, skipped" >&2
+    echo "verin: $site: no uploads folder found, skipped" >&2
   fi
 done
 {% endif %}
@@ -64,8 +73,8 @@ paths+=({{ path | quote }})
 
 {% raw %}if [ "${#paths[@]}" -eq 0 ]; then{% endraw %}
   fail "nothing to back up"
-elif "$VERIN" backup --tag verin {% for pattern in verin_exclude %}--exclude {{ pattern | quote }} {% endfor %}"${paths[@]}"; then
-  "$VERIN" forget --prune --tag verin --group-by host,tags \
+elif "$VERIN" backup --retry-lock {{ verin_retry_lock }} --tag verin {% for pattern in verin_exclude %}--exclude {{ pattern | quote }} {% endfor %}"${paths[@]}"; then
+  "$VERIN" forget --retry-lock {{ verin_retry_lock }} --prune --tag verin --group-by host,tags \
     --keep-daily {{ verin_keep_daily | int }} \
     --keep-weekly {{ verin_keep_weekly | int }} \
     --keep-monthly {{ verin_keep_monthly | int }}{% if verin_keep_yearly | int > 0 %} \
