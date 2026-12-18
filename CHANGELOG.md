@@ -3,6 +3,15 @@
 Role versions are git tags (`vX.Y.Z`); the restic version lives in
 `defaults/main.yml` as `verin_restic_version`.
 
+## v0.1.1 — 2026-12-18
+
+### Fixed
+
+- Read facts through `ansible_facts.*` (`architecture`, `fqdn`) instead of the
+  injected `ansible_*` variables. Trellis v1.35.0 sets
+  `inject_facts_as_vars = False` in `ansible.cfg`, which left
+  `ansible_architecture` undefined and failed the restic install.
+
 ## v0.1.0 — 2026-12-06
 
 First release. Tested on a Trellis dev VM (Lima, Ubuntu 24.04, arm64, three

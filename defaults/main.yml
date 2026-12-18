@@ -66,7 +66,7 @@ verin_heartbeat_start_url: "{{ (verin_heartbeat_url ~ '/start') if verin_heartbe
 verin_heartbeat_fail_url: "{{ (verin_heartbeat_url ~ '/fail') if verin_heartbeat_url else '' }}"
 # Email on a failed backup or check, through the box's sendmail (Trellis msmtp).
 verin_alert_email_to: "{{ mail_admin | default('') }}"
-verin_alert_email_from: "verin@{{ mail_hostname | default(ansible_fqdn) }}"
+verin_alert_email_from: "verin@{{ mail_hostname | default(ansible_facts.fqdn) }}"
 verin_sendmail_path: /usr/sbin/sendmail
 
 # --- paths --------------------------------------------------------------------
